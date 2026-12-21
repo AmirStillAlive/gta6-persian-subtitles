@@ -1011,57 +1011,8 @@ static int load_pack_file(const WCHAR *path) {
         return zrc;
     }
 
-    if (fsz >= 8u && file_buf[0] == 'T' && file_buf[1] == 'R' && file_buf[2] == 'P' && file_buf[3] == '1') {
-        if (trp1_parse(file_buf, fsz, &g_pack) == 0) {
-            g_pack.owned_buf = file_buf;
-            g_pack.owned_size = fsz;
-            return 0;
-        }
-        VirtualFree(file_buf, 0, MEM_RELEASE);
-        log_write("invalid TRP1 pack");
-        return -2;
-    }
-
-    if (fsz >= 64u && file_buf[0] == 0x7f && file_buf[1] == 'E' && file_buf[2] == 'L' && file_buf[3] == 'F') {
-        uint64_t pack_off = 0, pack_sz = 0, pack_addr = 0;
-        if (elf64_find_section(file_buf, fsz, ".arabic_pack", &pack_off, &pack_sz, &pack_addr) != 0) {
-            VirtualFree(file_buf, 0, MEM_RELEASE);
-            log_write("ELF missing .arabic_pack section");
-            return -3;
-        }
-
-        uint8_t kt_a[44], kt_b[44], kt_p[44];
-        int used_fallback = elf64_find_key_tables(file_buf, fsz, kt_a, kt_b, kt_p);
-        log_write(used_fallback ? "using built-in v1.1.0 key tables" : "loaded key tables from ELF .symtab");
-
-        uint8_t key[32], nonce[12];
-        tr_key_get_from_tables(kt_a, kt_b, kt_p, key, nonce);
-
-        uint8_t *pack_buf = (uint8_t *)VirtualAlloc(NULL, (size_t)pack_sz, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        if (!pack_buf) {
-            VirtualFree(file_buf, 0, MEM_RELEASE);
-            log_write("VirtualAlloc failed for decrypted pack");
-            return -4;
-        }
-        ps_memcpy(pack_buf, file_buf + pack_off, (size_t)pack_sz);
-        VirtualFree(file_buf, 0, MEM_RELEASE);
-
-        chacha20_xor(key, nonce, pack_buf, (size_t)pack_sz, 0);
-        ps_memset(key, 0, sizeof(key));
-        ps_memset(nonce, 0, sizeof(nonce));
-
-        if (trp1_parse(pack_buf, (size_t)pack_sz, &g_pack) != 0) {
-            VirtualFree(pack_buf, 0, MEM_RELEASE);
-            log_write("decrypted .arabic_pack failed TRP1 validation");
-            return -5;
-        }
-        g_pack.owned_buf = pack_buf;
-        g_pack.owned_size = (size_t)pack_sz;
-        return 0;
-    }
-
     VirtualFree(file_buf, 0, MEM_RELEASE);
-    log_write("unrecognized pack format (expected ZIP, TRP1, or ELF64)");
+    log_write("unrecognized pack format (expected persian_subtitles.zip)");
     return -6;
 }
 

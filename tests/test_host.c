@@ -25,32 +25,8 @@ static void write_u32_le(uint8_t *p, uint32_t v) {
     p[3] = (uint8_t)((v >> 24) & 0xffu);
 }
 
-static void test_chacha_header(void) {
-    uint8_t enc[64] = {
-        0xae,0xf5,0xf5,0x9c,0xd5,0x1f,0x2c,0x4f,0xce,0x10,0x0a,0xf3,0x90,0x2a,0x3e,0x84,
-        0x5d,0x69,0xf2,0xcb,0xb4,0x55,0x76,0x79,0x9f,0x86,0xa2,0x55,0x40,0x45,0xbc,0xde,
-        0x88,0xb8,0x4e,0xd9,0x2c,0xf5,0x9d,0xf5,0x53,0x81,0xa4,0x5a,0xe4,0x4d,0xc0,0xc6,
-        0xd7,0xfb,0x51,0x2d,0xf7,0x7d,0x61,0x8d,0xb6,0x1c,0xaf,0x26,0x4b,0x4c,0x7b,0xe5
-    };
-    uint8_t key[32], nonce[12];
-    tr_key_get_default(key, nonce);
-    chacha20_xor(key, nonce, enc, sizeof(enc), 0);
-
-    CHECK(memcmp(enc, "TRP1", 4) == 0, "decrypted magic should be TRP1");
-    uint32_t nsec = 0, off0 = 0, sz0 = 0;
-    memcpy(&nsec, enc + 4, 4);
-    memcpy(&off0, enc + 56, 4);
-    memcpy(&sz0, enc + 60, 4);
-    CHECK(nsec == 2, "nsec should be 2");
-    CHECK(strcmp((const char *)(enc + 8), "dict") == 0, "sec0 name should be dict");
-    CHECK(off0 == 0x78u, "sec0 off should be 0x78");
-    CHECK(sz0 == 53293496u, "sec0 size should be 53293496");
-    printf("PASS: test_chacha_header (nsec=%u, sec0=%s, off=0x%x, sz=%u)\n",
-           nsec, (const char *)(enc + 8), off0, sz0);
-}
-
 static void test_trd1_lookup(void) {
-    /* Build a synthetic TRP1 with 1 dict (TRD1) + 1 font section */
+    /* Build a synthetic TRD1 dictionary */
     const char *s0 = "fa_wildcard";
     const char *s1 = "fa_variant_a";
     const char *s2 = "fa_variant_b";
@@ -83,28 +59,10 @@ static void test_trd1_lookup(void) {
     memcpy(dict + 16 + 36 + off1, s1, strlen(s1) + 1);
     memcpy(dict + 16 + 36 + off2, s2, strlen(s2) + 1);
 
-    uint8_t trp[512];
-    memset(trp, 0, sizeof(trp));
-    write_u32_le(trp + 0, TRP1_MAGIC);
-    write_u32_le(trp + 4, 2);
-    uint32_t d_off = 8 + 2 * 56;
-    strcpy((char *)(trp + 8), "dict");
-    write_u32_le(trp + 8 + 48, d_off);
-    write_u32_le(trp + 8 + 52, dict_sz);
-    memcpy(trp + d_off, dict, dict_sz);
-
-    uint32_t f_off = d_off + dict_sz;
-    strcpy((char *)(trp + 8 + 56), "gfxfontlib_efigs.gfx");
-    write_u32_le(trp + 8 + 56 + 48, f_off);
-    write_u32_le(trp + 8 + 56 + 52, 8);
-    memcpy(trp + f_off, "GFX\x0a\x08\x00\x00\x00", 8);
-
     persian_pack_t pack;
     memset(&pack, 0, sizeof(pack));
-    CHECK(trp1_parse(trp, f_off + 8, &pack) == 0, "trp1_parse should succeed");
+    CHECK(trd1_parse(dict, dict_sz, &pack) == 0, "trd1_parse should succeed");
     CHECK(pack.entry_count == 3, "entry_count should be 3");
-    CHECK(pack.font_count == 1, "font_count should be 1");
-    CHECK(pack.primary_font_size == 8, "primary_font_size should be 8");
 
     const char *r1 = trd1_lookup(&pack, 0x1000u, "Hello there.");
     CHECK(r1 && strcmp(r1, "fa_variant_a") == 0, "exact fnv1a match should win over wildcard");
@@ -595,7 +553,6 @@ static void test_zip_edge_cases(void) {
 }
 
 int main(void) {
-    test_chacha_header();
     test_trd1_lookup();
     test_dialogue_filter();
     test_gfx_merge();

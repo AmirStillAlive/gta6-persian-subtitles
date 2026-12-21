@@ -14,7 +14,7 @@ A standalone Windows x64 DLL plugin for **Grand Theft Auto VI** (VODKA native mo
 
 - **Dialogue-only translation** — Hooks `BuildSubtitleText` directly so menus, HUD labels, button prompts, interaction choices (e.g. `Sure...`, `Taunt`), tips, and hints stay 100% English.
 - **100% original GTA VI UI fonts** — Merges only the required Persian glyphs into all 17 original Scaleform `DefineFont3` fonts at runtime (`FormatMemoryUrl` / `BuildURL`), preserving every original Latin glyph shape, advance, kerning pair, and line metric (`ascent`/`descent`/`leading`).
-- **Compact standard data pack (`persian_subtitles.zip`, ~14 MB)** — Replaces the 197 MB PS5 `.elf` payload with a standard ZIP containing:
+- **Compact standard data pack (`persian_subtitles.zip`, ~14 MB)** — Standard ZIP archive containing:
   - `subtitles.tsv` — plain UTF-8 tab-separated dictionary (`KEY_HASH<TAB>Persian text`, 553,090 entries, editable in any text editor).
   - `persian_font.gfx` — stripped Scaleform `GFX` containing only the Persian glyphs actually used in `subtitles.tsv` (~683 KB raw).
 - **Standalone & zero-CRT** — Pure C compiled without a C runtime; imports strictly from `KERNEL32.dll` and requires no modifications to `vodka`.
@@ -33,7 +33,7 @@ A standalone Windows x64 DLL plugin for **Grand Theft Auto VI** (VODKA native mo
 | Key | Default | Description |
 | --- | --- | --- |
 | `mode` | `dialogue` | `dialogue` = spoken subtitles only; `all` = translate all matched text entries |
-| `pack_path` | *(empty)* | Leave empty to auto-discover `persian_subtitles.zip` (then `.trp` / `.elf`) beside the DLL |
+| `pack_path` | *(empty)* | Leave empty to auto-discover `persian_subtitles.zip` beside the DLL |
 | `swap_font` | `1` | `1` = merge Persian glyphs into original Scaleform fonts at runtime; `0` = disable |
 | `debug_log` | `0` | `1` = write `persian_subtitles.log` beside the DLL for diagnostics |
 | `allow_caller` | `both` | Optional caller filter in fallback heuristic mode (`both`, `gettext`, `textobj`) |
@@ -48,14 +48,11 @@ A standalone Windows x64 DLL plugin for **Grand Theft Auto VI** (VODKA native mo
 
 ### Building from Source (Linux cross-compile)
 
-Requirements: `clang`, `llvm-lib`, `lld-link`, `python3`, `unzip`.
+Requirements: `clang`, `llvm-lib`, `lld-link`.
 
 ```bash
 # Build persian_subtitles.dll (set MODS_DIR=... to auto-install into your mods folder)
 bash build.sh
-
-# Optionally rebuild persian_subtitles.zip from the PS5 Persian Patch ELF
-bash tools/build_zip.sh /path/to/GTA-VI-PS5-Persian-Patch-v1.1.0.elf
 
 # Run host unit tests
 clang -O2 -Wall -Wextra -Werror -std=c11 \
@@ -90,7 +87,7 @@ Set `debug_log = 1` in `persian_subtitles.ini`, run the game once, and check `pe
 
 - **فقط زیرنویس دیالوگ‌ها** — با هوک مستقیم تابع `BuildSubtitleText`، منوها، لیبل‌های HUD، دکمه‌ها، گزینه‌های تعامل (مثل `Sure...` و `Taunt`) و راهنماها ۱۰۰٪ انگلیسی می‌مانند.
 - **حفظ کامل فونت اصلی بازی** — هنگام اجرای بازی، فقط گلیف‌های فارسی موردنیاز به هر ۱۷ فونت اصلی Scaleform (`DefineFont3`) اضافه می‌شوند؛ شکل حروف انگلیسی، فاصله‌گذاری، `kerning` و ارتفاع خطوط دقیقاً همان فونت اصلی GTA VI باقی می‌ماند.
-- **بسته سبک و استاندارد (`persian_subtitles.zip`، حدود ۱۴ مگابایت)** — جایگزین فایل ۱۹۷ مگابایتی `.elf` پلی‌استیشن ۵ شده است و شامل این دو فایل است:
+- **بسته سبک و استاندارد (`persian_subtitles.zip`، حدود ۱۴ مگابایت)** — آرشیو استاندارد ZIP شامل این دو فایل:
   - `subtitles.tsv` — دیکشنری متنی استاندارد UTF-8 (قابل بازکردن و ویرایش در هر ادیتوری مثل VS Code یا Notepad++، شامل `553,090` ورودی).
   - `persian_font.gfx` — فایل فونت بهینه‌شده فقط با گلیف‌های فارسی واقعاً استفاده‌شده (~۶۸۳ کیلوبایت خام).
 - **مستقل و سبک (Zero-CRT)** — نوشته‌شده به زبان C خالص، ایمپورت‌ها فقط از `KERNEL32.dll`، بدون هیچ تغییری در فایل‌های `vodka`.
@@ -109,7 +106,7 @@ Set `debug_log = 1` in `persian_subtitles.ini`, run the game once, and check `pe
 | کلید | پیش‌فرض | توضیح |
 | --- | --- | --- |
 | `mode` | `dialogue` | `dialogue` = فقط زیرنویس دیالوگ‌ها؛ `all` = ترجمه همه رشته‌های منطبق |
-| `pack_path` | *(خالی)* | خالی بماند تا `persian_subtitles.zip` (و سپس `.trp` / `.elf`) کنار DLL خودکار پیدا شود |
+| `pack_path` | *(خالی)* | خالی بماند تا `persian_subtitles.zip` کنار DLL به‌صورت خودکار پیدا شود |
 | `swap_font` | `1` | `1` = ترکیب گلیف‌های فارسی با فونت اصلی بازی؛ `0` = غیرفعال |
 | `debug_log` | `0` | `1` = ساخت فایل لاگ `persian_subtitles.log` کنار DLL برای عیب‌یابی |
 | `allow_caller` | `both` | فیلتر اختیاری در حالت هیوریستیک (`both`، `gettext`، `textobj`) |
@@ -124,14 +121,11 @@ Set `debug_log = 1` in `persian_subtitles.ini`, run the game once, and check `pe
 
 ### بیلد از سورس (روی لینوکس)
 
-پیش‌نیازها: `clang`، `llvm-lib`، `lld-link`، `python3`، `unzip`.
+پیش‌نیازها: `clang`، `llvm-lib`، `lld-link`.
 
 ```bash
 # بیلد persian_subtitles.dll (برای نصب خودکار می‌توانید MODS_DIR=... بدهید)
 bash build.sh
-
-# ساخت اختیاری persian_subtitles.zip از فایل ELF پچ فارسی PS5
-bash tools/build_zip.sh /path/to/GTA-VI-PS5-Persian-Patch-v1.1.0.elf
 
 # اجرای تست‌های واحد روی هاست
 clang -O2 -Wall -Wextra -Werror -std=c11 \

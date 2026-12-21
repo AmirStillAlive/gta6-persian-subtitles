@@ -197,14 +197,6 @@ int config_resolve_pack_path(const WCHAR *dll_dir, const mod_config_t *cfg, WCHA
     wstr_append_ascii(out_path, MAX_CONFIG_PATH, "persian_subtitles.zip");
     if (file_exists_w(out_path)) return 1;
 
-    wstr_copy(out_path, MAX_CONFIG_PATH, dll_dir);
-    wstr_append_ascii(out_path, MAX_CONFIG_PATH, "persian_pack.trp");
-    if (file_exists_w(out_path)) return 1;
-
-    wstr_copy(out_path, MAX_CONFIG_PATH, dll_dir);
-    wstr_append_ascii(out_path, MAX_CONFIG_PATH, "GTA-VI-PS5-Persian-Patch-v1.1.0.elf");
-    if (file_exists_w(out_path)) return 1;
-
     out_path[0] = 0;
     return 0;
 }
