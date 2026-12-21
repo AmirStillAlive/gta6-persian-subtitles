@@ -316,6 +316,7 @@ static int parse_hex_u32_prefix(const char **pp, uint32_t *out) {
         else if (c >= 'a' && c <= 'f') d = (uint32_t)(10 + c - 'a');
         else if (c >= 'A' && c <= 'F') d = (uint32_t)(10 + c - 'A');
         else return 0;
+        if (digits >= 8) return 0;
         v = (v << 4) | d;
         digits++;
         p++;
@@ -505,13 +506,16 @@ int zip_load_persian_pack(const uint8_t *zip_buf, size_t zip_size,
     if (!zip_buf || !out || !alloc_fn || !free_fn || zip_size < 22u) return -1;
     ps_memset(out, 0, sizeof(*out));
 
-    /* Find End of Central Directory (0x06054b50) */
+    /* Find End of Central Directory (0x06054b50) with exact comment length match */
     size_t min_pos = (zip_size > 65557u) ? (zip_size - 65557u) : 0u;
     size_t eocd_pos = zip_size;
     for (size_t i = zip_size - 22u; ; i--) {
         if (zrd_u32(zip_buf + i) == 0x06054b50u) {
-            eocd_pos = i;
-            break;
+            uint16_t comment_len = zrd_u16(zip_buf + i + 20u);
+            if (i + 22u + (size_t)comment_len == zip_size) {
+                eocd_pos = i;
+                break;
+            }
         }
         if (i == min_pos) break;
     }
@@ -584,6 +588,7 @@ int zip_load_persian_pack(const uint8_t *zip_buf, size_t zip_size,
     uint8_t *dict_buf = NULL;
     size_t dict_sz = 0;
     if (dict_tsv.found) {
+        if (dict_tsv.uncomp_size >= 0x7fffffffu) return -23;
         int rc = extract_entry(zip_buf, zip_size, &dict_tsv, alloc_fn, free_fn,
                                &dict_buf, &dict_sz, 1u);
         if (rc != 0) return rc;

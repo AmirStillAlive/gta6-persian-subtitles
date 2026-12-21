@@ -147,7 +147,7 @@ void config_load_from_dll_dir(const WCHAR *dll_dir, mod_config_t *cfg) {
                            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return;
 
-    char buf[8192];
+    static char buf[8192];
     DWORD got = 0;
     if (ReadFile(h, buf, sizeof(buf) - 1, &got, NULL) && got > 0) {
         buf[got] = '\0';

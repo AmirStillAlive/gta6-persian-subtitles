@@ -115,6 +115,7 @@ DLLIMPORT void   WINAPI EnterCriticalSection(CRITICAL_SECTION *lpCriticalSection
 DLLIMPORT void   WINAPI LeaveCriticalSection(CRITICAL_SECTION *lpCriticalSection);
 DLLIMPORT ULONGLONG WINAPI GetTickCount64(void);
 DLLIMPORT DWORD  WINAPI GetCurrentThreadId(void);
+DLLIMPORT BOOL   WINAPI FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, SIZE_T dwSize);
 
 #endif /* _WIN32 */
 

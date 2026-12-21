@@ -492,8 +492,8 @@ int gfx_merge_persian_fonts(const uint8_t *orig_gfx, size_t orig_size,
         return -2;
     }
 
-    /* Index DefineFont3 tags in persian_gfx */
-    font3_t fa_fonts[MAX_GFX_FONTS];
+    /* Index DefineFont3 tags in persian_gfx (static .bss avoids large Win64 stack frame) */
+    static font3_t fa_fonts[MAX_GFX_FONTS];
     uint32_t fa_count = 0;
     size_t pos = fa_hdr;
     while (pos + 2u <= persian_size) {

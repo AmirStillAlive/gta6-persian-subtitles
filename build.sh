@@ -19,6 +19,7 @@ CFLAGS=(
     -Wall
     -Wextra
     -Werror
+    -Wframe-larger-than=3072
     -std=c11
     -ffreestanding
     -fno-stack-protector

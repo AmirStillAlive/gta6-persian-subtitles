@@ -394,47 +394,26 @@ static uint8_t hook_GetString(void *entry, uint8_t variant, void *out_struct) {
     int do_translate = 0;
     const char *log_tag = "SKIP";
 
-    if (strict_sub) {
+    if (g_cfg.filter.deny_vtable_count > 0 &&
+        u32_in_list_local(vt_rva, g_cfg.filter.deny_vtables, g_cfg.filter.deny_vtable_count)) {
+        do_translate = 0;
+        reason = "deny_vtable";
+    } else if (g_cfg.filter.deny_bank_count > 0 &&
+               u32_in_list_local(bank_idx, g_cfg.filter.deny_banks, g_cfg.filter.deny_bank_count)) {
+        do_translate = 0;
+        reason = "deny_bank";
+    } else if (strict_sub) {
         if (in_sub) {
-            if (g_cfg.filter.deny_vtable_count > 0 &&
-                u32_in_list_local(vt_rva, g_cfg.filter.deny_vtables, g_cfg.filter.deny_vtable_count)) {
-                do_translate = 0;
-                reason = "deny_vtable";
-                log_tag = "SKIP";
-            } else if (g_cfg.filter.deny_bank_count > 0 &&
-                       u32_in_list_local(bank_idx, g_cfg.filter.deny_banks, g_cfg.filter.deny_bank_count)) {
-                do_translate = 0;
-                reason = "deny_bank";
-                log_tag = "SKIP";
-            } else {
-                do_translate = 1;
-                reason = "subtitle_fn";
-                log_tag = "SUB";
-            }
-        } else {
-            do_translate = 0;
-            reason = "not_subtitle";
-            log_tag = "SKIP";
-        }
-    } else if (in_sub && g_cfg.filter.mode == FILTER_MODE_DIALOGUE) {
-        if (g_cfg.filter.deny_vtable_count > 0 &&
-            u32_in_list_local(vt_rva, g_cfg.filter.deny_vtables, g_cfg.filter.deny_vtable_count)) {
-            do_translate = 0;
-            reason = "deny_vtable";
-            log_tag = "SKIP";
-        } else if (g_cfg.filter.deny_bank_count > 0 &&
-                   u32_in_list_local(bank_idx, g_cfg.filter.deny_banks, g_cfg.filter.deny_bank_count)) {
-            do_translate = 0;
-            reason = "deny_bank";
-            log_tag = "SKIP";
-        } else {
             do_translate = 1;
             reason = "subtitle_fn";
             log_tag = "SUB";
+        } else {
+            do_translate = 0;
+            reason = "not_subtitle";
         }
     } else {
         do_translate = should_translate_dialogue(orig_str, key_hash, bank_idx, vt_rva, caller_rva, &g_cfg.filter, &reason);
-        log_tag = do_translate ? "TR" : "SKIP";
+        log_tag = do_translate ? (in_sub ? "SUB" : "TR") : "SKIP";
     }
 
     if (do_translate) {
@@ -605,7 +584,15 @@ static const uint8_t *select_font_for_url(const char *url, uint32_t orig_size, u
 static int is_our_font_ptr(const void *ptr) {
     if (!ptr) return 0;
     if (g_pack.primary_font && ptr == g_pack.primary_font) return 1;
-    if (g_merged_font && ptr == g_merged_font) return 1;
+    uint8_t *merged = __atomic_load_n(&g_merged_font, __ATOMIC_ACQUIRE);
+    if (merged && ptr == merged) return 1;
+    return 0;
+}
+
+static int is_font_payload(const char *name, const void *ptr, uint32_t len) {
+    if (url_is_font(name)) return 1;
+    if (is_known_font_size(len)) return 1;
+    if (ptr && safe_is_gfx_font_movie(ptr, len)) return 1;
     return 0;
 }
 
@@ -657,8 +644,8 @@ static const uint8_t *select_font_with_merge(const void *orig_ptr, uint32_t orig
                                                      fa_data, fa_sz,
                                                      out_buf, cap, &merged_sz, &st);
                     if (rc == 0 && merged_sz > 0) {
-                        g_merged_font = out_buf;
                         g_merged_font_size = (uint32_t)merged_sz;
+                        __atomic_store_n(&g_merged_font, out_buf, __ATOMIC_RELEASE);
                         char msg[256];
                         size_t pos = 0;
                         msg[0] = '\0';
@@ -707,9 +694,10 @@ static const uint8_t *select_font_with_merge(const void *orig_ptr, uint32_t orig
         LeaveCriticalSection(&g_merge_cs);
     }
 
-    if (g_merged_font && g_merged_font_size > 0) {
+    uint8_t *merged = __atomic_load_n(&g_merged_font, __ATOMIC_ACQUIRE);
+    if (merged && g_merged_font_size > 0) {
         *out_size = g_merged_font_size;
-        return g_merged_font;
+        return merged;
     }
 
     *out_size = fa_sz;
@@ -717,20 +705,6 @@ static const uint8_t *select_font_with_merge(const void *orig_ptr, uint32_t orig
 }
 
 static uint8_t hook_LoadMovieBuffer(const char *url, void **out_buf, uint32_t *out_size) {
-    if (__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) && g_cfg.swap_font &&
-        url && out_buf && out_size && g_pack.primary_font) {
-        if (url_is_font(url)) {
-            uint32_t fsz = 0;
-            const uint8_t *fdata = select_font_for_url(url, 0, &fsz);
-            if (fdata && fsz > 0) {
-                *out_buf = (void *)fdata;
-                *out_size = fsz;
-                log_kv_str("font swap (URL match): ", url);
-                return 0; /* non-owning buffer */
-            }
-        }
-    }
-
     uint8_t ret = g_orig_load_movie_buffer(url, out_buf, out_size);
 
     if (__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) && out_buf && out_size) {
@@ -747,21 +721,15 @@ static uint8_t hook_LoadMovieBuffer(const char *url, void **out_buf, uint32_t *o
         }
 
         /* Only swap post-call when orig returned 0 (non-owning) so we never leak a heap buffer */
-        if (ret == 0 && g_cfg.swap_font && is_gfx && g_pack.primary_font) {
-            int match = 0;
-            if (url && ps_str_contains_ci(url, "gfxfontlib")) match = 1;
-            else if (is_known_font_size(sz)) match = 1;
-            else if (gfx_is_font_movie(data, sz)) match = 1;
-
-            if (match) {
-                uint32_t fsz = 0;
-                const uint8_t *fdata = select_font_for_url(url, sz, &fsz);
-                if (fdata && fsz > 0) {
-                    *out_buf = (void *)fdata;
-                    *out_size = fsz;
-                    log_kv_str("font swap (memory match): ", url ? url : "(null)");
-                    return 0;
-                }
+        if (ret == 0 && g_cfg.swap_font && is_gfx && g_pack.primary_font &&
+            !is_our_font_ptr(data) && is_font_payload(url, data, sz)) {
+            uint32_t fsz = 0;
+            const uint8_t *fdata = select_font_with_merge(data, sz, url, &fsz);
+            if (fdata && fsz > 0) {
+                *out_buf = (void *)fdata;
+                *out_size = fsz;
+                log_kv_str("font swap (LoadMovieBuffer): ", url ? url : "(null)");
+                return 0;
             }
         }
     }
@@ -791,20 +759,14 @@ static void hook_FormatMemoryUrl(char *out_buf, uint32_t cap, const void *ptr,
             }
         }
 
-        if (g_cfg.swap_font && g_pack.primary_font && !is_our_font_ptr(ptr)) {
-            int match = 0;
-            if (url_is_font(name)) match = 1;
-            else if (is_known_font_size(len)) match = 1;
-            else if (safe_is_gfx_font_movie(ptr, len)) match = 1;
-
-            if (match) {
-                uint32_t fsz = 0;
-                const uint8_t *fdata = select_font_with_merge(ptr, len, name, &fsz);
-                if (fdata && fsz > 0) {
-                    ptr = fdata;
-                    len = fsz;
-                    log_kv_str("font swap (FormatMemoryUrl): ", name ? name : "(null)");
-                }
+        if (g_cfg.swap_font && g_pack.primary_font && !is_our_font_ptr(ptr) &&
+            is_font_payload(name, ptr, len)) {
+            uint32_t fsz = 0;
+            const uint8_t *fdata = select_font_with_merge(ptr, len, name, &fsz);
+            if (fdata && fsz > 0) {
+                ptr = fdata;
+                len = fsz;
+                log_kv_str("font swap (FormatMemoryUrl): ", name ? name : "(null)");
             }
         }
     }
@@ -850,15 +812,8 @@ static void hook_BuildURL(void *this_ptr, uintptr_t *out_ui_str, const sf_locati
         return; /* Already swapped */
     }
 
-    int match = 0;
-    if (url_is_font(loc_name) || url_is_font(out_text)) {
-        match = 1;
-    } else if (is_mem_url && mem_ptr != 0) {
-        if (is_known_font_size(mem_len) || safe_is_gfx_font_movie((const void *)mem_ptr, mem_len)) {
-            match = 1;
-        }
-    }
-
+    int match = is_font_payload(loc_name, NULL, 0) ||
+                is_font_payload(out_text, is_mem_url ? (const void *)mem_ptr : NULL, mem_len);
     if (!match) return;
 
     const char *tag = parsed_tag ? parsed_tag :
@@ -919,9 +874,15 @@ static int install_detour_n(uintptr_t target, const uint8_t *expected, size_t st
 
     ps_memcpy(tramp, expected, stolen_len);
     write_abs_jmp(tramp + stolen_len, target + stolen_len);
+    FlushInstructionCache(GetCurrentProcess(), tramp, 64);
+
+    /* Publish trampoline before patching target so concurrent callers never jump to NULL. */
+    *out_trampoline = tramp;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
 
     DWORD old_prot = 0;
     if (!VirtualProtect((LPVOID)target, stolen_len, PAGE_EXECUTE_READWRITE, &old_prot)) {
+        *out_trampoline = NULL;
         VirtualFree(tramp, 0, MEM_RELEASE);
         return -4;
     }
@@ -932,11 +893,11 @@ static int install_detour_n(uintptr_t target, const uint8_t *expected, size_t st
         patch[i] = 0x90;
     }
     ps_memcpy((void *)target, patch, stolen_len);
+    FlushInstructionCache(GetCurrentProcess(), (LPCVOID)target, stolen_len);
 
     DWORD dummy = 0;
     VirtualProtect((LPVOID)target, stolen_len, old_prot, &dummy);
 
-    *out_trampoline = tramp;
     return 0;
 }
 

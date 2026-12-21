@@ -478,12 +478,129 @@ static void test_zip_pack(void) {
     free(pk.owned_buf);
 }
 
+static void test_zip_edge_cases(void) {
+    /* RFC / IEEE 802.3 CRC-32 test vector */
+    CHECK(zip_crc32((const uint8_t *)"123456789", 9) == 0xCBF43926u, "zip_crc32 standard vector");
+
+    /* Build a minimal synthetic STORE ZIP containing:
+     *  - subtitles.tsv with UTF-8 BOM, CRLF, # comment, 0x prefix, unsorted keys, and invalid 9-digit hex key
+     *  - persian_font.gfx with tiny GFX header */
+    const char *tsv_raw =
+        "\xef\xbb\xbf"
+        "# comment line\r\n"
+        "00000020\tsecond\r\n"
+        "123456789\tshould_ignore_overflow\r\n"
+        "0x0000000a\tfirst\r\n"
+        "\r\n";
+    const size_t tsv_len = strlen(tsv_raw);
+    const uint8_t gfx_raw[8] = { 'G', 'F', 'X', 42, 8, 0, 0, 0 };
+    const size_t gfx_len = sizeof(gfx_raw);
+
+    const char *n1 = "subtitles.tsv";
+    const char *n2 = "persian_font.gfx";
+    uint16_t n1l = (uint16_t)strlen(n1);
+    uint16_t n2l = (uint16_t)strlen(n2);
+    uint32_t c1 = zip_crc32((const uint8_t *)tsv_raw, tsv_len);
+    uint32_t c2 = zip_crc32(gfx_raw, gfx_len);
+
+    uint8_t zbuf[1024];
+    memset(zbuf, 0, sizeof(zbuf));
+    size_t p = 0;
+
+    /* Local header 1 */
+    uint32_t lh1 = (uint32_t)p;
+    write_u32_le(zbuf + p, 0x04034b50u); p += 4;
+    write_u16_le(zbuf + p, 20); p += 2;
+    p += 4; /* flags + method=0 (STORE) */
+    p += 4; /* mod time/date */
+    write_u32_le(zbuf + p, c1); p += 4;
+    write_u32_le(zbuf + p, (uint32_t)tsv_len); p += 4;
+    write_u32_le(zbuf + p, (uint32_t)tsv_len); p += 4;
+    write_u16_le(zbuf + p, n1l); p += 2;
+    write_u16_le(zbuf + p, 0); p += 2;
+    memcpy(zbuf + p, n1, n1l); p += n1l;
+    memcpy(zbuf + p, tsv_raw, tsv_len); p += tsv_len;
+
+    /* Local header 2 */
+    uint32_t lh2 = (uint32_t)p;
+    write_u32_le(zbuf + p, 0x04034b50u); p += 4;
+    write_u16_le(zbuf + p, 20); p += 2;
+    p += 4;
+    p += 4;
+    write_u32_le(zbuf + p, c2); p += 4;
+    write_u32_le(zbuf + p, (uint32_t)gfx_len); p += 4;
+    write_u32_le(zbuf + p, (uint32_t)gfx_len); p += 4;
+    write_u16_le(zbuf + p, n2l); p += 2;
+    write_u16_le(zbuf + p, 0); p += 2;
+    memcpy(zbuf + p, n2, n2l); p += n2l;
+    memcpy(zbuf + p, gfx_raw, gfx_len); p += gfx_len;
+
+    /* Central directory */
+    uint32_t cd_off = (uint32_t)p;
+    /* CD entry 1 */
+    write_u32_le(zbuf + p, 0x02014b50u); p += 4;
+    write_u16_le(zbuf + p, 20); p += 2;
+    write_u16_le(zbuf + p, 20); p += 2;
+    p += 4;
+    p += 4;
+    write_u32_le(zbuf + p, c1); p += 4;
+    write_u32_le(zbuf + p, (uint32_t)tsv_len); p += 4;
+    write_u32_le(zbuf + p, (uint32_t)tsv_len); p += 4;
+    write_u16_le(zbuf + p, n1l); p += 2;
+    p += 12; /* extra, comment, disk, int attr, ext attr */
+    write_u32_le(zbuf + p, lh1); p += 4;
+    memcpy(zbuf + p, n1, n1l); p += n1l;
+
+    /* CD entry 2 */
+    write_u32_le(zbuf + p, 0x02014b50u); p += 4;
+    write_u16_le(zbuf + p, 20); p += 2;
+    write_u16_le(zbuf + p, 20); p += 2;
+    p += 4;
+    p += 4;
+    write_u32_le(zbuf + p, c2); p += 4;
+    write_u32_le(zbuf + p, (uint32_t)gfx_len); p += 4;
+    write_u32_le(zbuf + p, (uint32_t)gfx_len); p += 4;
+    write_u16_le(zbuf + p, n2l); p += 2;
+    p += 12;
+    write_u32_le(zbuf + p, lh2); p += 4;
+    memcpy(zbuf + p, n2, n2l); p += n2l;
+
+    uint32_t cd_sz = (uint32_t)p - cd_off;
+    /* EOCD with a comment containing a fake EOCD signature PK\x05\x06 */
+    const uint8_t comment[8] = { 'P', 'K', 0x05, 0x06, 't', 'e', 's', 't' };
+    write_u32_le(zbuf + p, 0x06054b50u); p += 4;
+    p += 4; /* disk nums */
+    write_u16_le(zbuf + p, 2); p += 2;
+    write_u16_le(zbuf + p, 2); p += 2;
+    write_u32_le(zbuf + p, cd_sz); p += 4;
+    write_u32_le(zbuf + p, cd_off); p += 4;
+    write_u16_le(zbuf + p, (uint16_t)sizeof(comment)); p += 2;
+    memcpy(zbuf + p, comment, sizeof(comment)); p += sizeof(comment);
+
+    persian_pack_t pk;
+    int rc = zip_load_persian_pack(zbuf, p, &pk, malloc, free);
+    CHECK(rc == 0, "synthetic STORE zip with BOM/CRLF/comments/fake EOCD should load");
+    if (rc == 0) {
+        CHECK(pk.entry_count == 2u, "9-digit hex overflow key must be ignored (expect 2 entries)");
+        const char *a = trd1_lookup(&pk, 0x0au, "");
+        const char *b = trd1_lookup(&pk, 0x20u, "");
+        CHECK(a && strcmp(a, "first") == 0, "sorted lookup for 0x0a should return first");
+        CHECK(b && strcmp(b, "second") == 0, "sorted lookup for 0x20 should return second");
+        CHECK(trd1_lookup(&pk, 0x23456789u, "") == NULL, "overflowed 9-digit key must not be inserted");
+        free((void *)pk.primary_font);
+        free((void *)pk.entries);
+        free(pk.owned_buf);
+    }
+    printf("PASS: test_zip_edge_cases\n");
+}
+
 int main(void) {
     test_chacha_header();
     test_trd1_lookup();
     test_dialogue_filter();
     test_gfx_merge();
     test_zip_pack();
+    test_zip_edge_cases();
     if (g_failures > 0) {
         fprintf(stderr, "%d test(s) failed\n", g_failures);
         return 1;
