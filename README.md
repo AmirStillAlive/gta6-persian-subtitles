@@ -1,4 +1,4 @@
-# GTA VI — Persian Dialogue-Only Subtitles (`persian_subtitles.dll`)
+# GTA VI — Persian Subtitles
 
 [English](#english) | [فارسی](#فارسی)
 
