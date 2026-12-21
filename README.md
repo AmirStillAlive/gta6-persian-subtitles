@@ -6,52 +6,56 @@
 
 ## English
 
-A standalone Windows x64 DLL plugin for **Grand Theft Auto VI** (VODKA native mod loader) that adds **Persian subtitles** (dialogue-only by default so menus, HUD, button prompts, interaction choices, hints, and original English UI fonts stay untouched, with an optional `mode = all` setting to translate all matched game text).
+A standalone **Persian subtitles** plugin for **Grand Theft Auto VI** (VODKA native mod loader) — dialogue-only by default, with an optional full-game translation mode.
 
-> **Note:** This repository does **not** contain any game files. You must provide your own legally owned copy of the game.
+> **Note:** This repository does **not** contain any game files. You must provide your own legal copy of the game.
 
 ### Features
 
-- **Flexible translation modes** — Translates subtitles by default (`mode = dialogue`, hooking `BuildSubtitleText` so menus, HUD labels, button prompts, interaction choices like `Sure...`, `Taunt`, tips, and hints stay 100% English), or set `mode = all` in `persian_subtitles.ini` to translate all matched in-game text.
-- **100% original GTA VI UI fonts** — Merges only the required Persian glyphs into all 17 original Scaleform `DefineFont3` fonts at runtime (`FormatMemoryUrl` / `BuildURL`), preserving every original Latin glyph shape, advance, kerning pair, and line metric (`ascent`/`descent`/`leading`).
-- **Compact standard data pack (`persian_subtitles.zip`, ~14 MB)** — Standard ZIP archive containing:
-  - `subtitles.tsv` — plain UTF-8 tab-separated dictionary (`KEY_HASH<TAB>Persian text`, 553,090 entries, editable in any text editor).
-  - `persian_font.gfx` — stripped Scaleform `GFX` containing only the Persian glyphs actually used in `subtitles.tsv` (~683 KB raw).
-- **Standalone & zero-CRT** — Pure C compiled without a C runtime; imports strictly from `KERNEL32.dll` and requires no modifications to `vodka`.
+- **Subtitles only by default** (`mode = dialogue`) — keeps menus, HUD, button prompts, and hints in English (or set `mode = all` for full Persian text).
+- **Original UI fonts preserved** — injects only the needed Persian glyphs at runtime so the game's English typography stays untouched.
+- **Lightweight & editable** — ships with a compact ~14 MB `persian_subtitles.zip` containing a plain UTF-8 `subtitles.tsv`.
+- **Drop-in standalone plugin** — zero changes required to `vodka`.
 
 ### Installation
 
 1. Download **`gta6-persian-subtitles-v1.0.0.zip`** from [Releases](https://github.com/motixo/gta6-persian-subtitles/releases/latest).
-2. Extract all 3 files into the **`mods`** folder next to `vodka.exe` (for example `<vodka_dir>\mods\`), or into whatever directory your `LARP_MODS_DIR` environment variable points to:
-   - `persian_subtitles.dll`
-   - `persian_subtitles.zip`
-   - `persian_subtitles.ini`
+2. Extract all 3 files into the **`mods`** folder next to `vodka.exe` (or your `LARP_MODS_DIR`):
+   ```text
+   mods/
+   ├── persian_subtitles.dll
+   ├── persian_subtitles.zip
+   └── persian_subtitles.ini
+   ```
 3. Launch the game normally (make sure `LARP_NO_MODS` is not set to `1`).
 
-### Configuration (`persian_subtitles.ini`)
+### Settings (`persian_subtitles.ini`)
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `mode` | `dialogue` | `dialogue` = spoken subtitles only; `all` = translate all matched text entries |
-| `pack_path` | *(empty)* | Leave empty to auto-discover `persian_subtitles.zip` beside the DLL |
-| `swap_font` | `1` | `1` = merge Persian glyphs into original Scaleform fonts at runtime; `0` = disable |
-| `debug_log` | `0` | `1` = write `persian_subtitles.log` beside the DLL for diagnostics |
-| `allow_caller` | `both` | Optional caller filter in fallback heuristic mode (`both`, `gettext`, `textobj`) |
-| `allow_banks` / `deny_banks` | *(empty)* | Optional comma-separated bank ID overrides (decimal or `0x` hex) |
-| `allow_vtables` / `deny_vtables` | *(empty)* | Optional comma-separated vtable RVA overrides |
+| `mode` | `dialogue` | `dialogue` = subtitles only · `all` = translate all matched game text |
+| `swap_font` | `1` | `1` = merge Persian glyphs into original fonts · `0` = off |
+| `pack_path` | *(empty)* | Auto-discovers `persian_subtitles.zip` beside the DLL |
+| `debug_log` | `0` | `1` = write `persian_subtitles.log` beside the DLL |
 
-### Editing Subtitles
+<details>
+<summary><b>Advanced: Editing Subtitles, Extra Filters, Building & Troubleshooting</b></summary>
 
+#### Editing Subtitles
 1. Unzip `persian_subtitles.zip`.
-2. Edit `subtitles.tsv` in any UTF-8 editor (VS Code, Notepad++, etc.). Keep the `XXXXXXXX<TAB>text` format (8 hex digits, one tab, pre-shaped UTF-8 Persian text, no literal newlines inside entries).
-3. Re-zip `subtitles.tsv` and `persian_font.gfx` back into `persian_subtitles.zip` and place it beside `persian_subtitles.dll`.
+2. Edit `subtitles.tsv` in any UTF-8 editor (keep the `XXXXXXXX<TAB>text` format with no line breaks inside entries).
+3. Re-zip `subtitles.tsv` and `persian_font.gfx` as `persian_subtitles.zip` beside the DLL.
 
-### Building from Source (Linux cross-compile)
+#### Extra INI Filters
+- `allow_caller` — `both` (default), `gettext`, or `textobj` (fallback heuristic mode).
+- `allow_banks` / `deny_banks` — comma-separated bank IDs (decimal or `0x` hex).
+- `allow_vtables` / `deny_vtables` — comma-separated vtable RVAs.
 
+#### Building from Source (Linux cross-compile)
 Requirements: `clang`, `llvm-lib`, `lld-link`.
 
 ```bash
-# Build persian_subtitles.dll (set MODS_DIR=... to auto-install into your mods folder)
+# Build DLL (set MODS_DIR=... to auto-install)
 bash build.sh
 
 # Run host unit tests
@@ -60,71 +64,74 @@ clang -O2 -Wall -Wextra -Werror -std=c11 \
 /tmp/test_host
 ```
 
-### Troubleshooting
-
-Set `debug_log = 1` in `persian_subtitles.ini`, run the game once, and check `persian_subtitles.log` in the same `mods` folder for:
-
+#### Troubleshooting
+Set `debug_log = 1` in `persian_subtitles.ini`, launch the game once, and check `persian_subtitles.log` inside `mods/` for:
 - `loaded persian_subtitles.zip`
 - `all hooks active and ready`
 - `font merge OK: orig_fonts=17 matched=17 modified=17 ...`
 
-### Credits & Disclaimer
+</details>
 
-- Persian translation data and glyphs originate from the community **GTA VI PS5 Persian Patch v1.1.0** authors.
-- Built for the **VODKA** native mod loader (`mods/`).
-- Code in this repository is licensed under the [MIT License](LICENSE). This project is unofficial and not affiliated with Rockstar Games or Take-Two Interactive.
-- This repository does not include any game files; you must own and supply a legal copy of the game.
+### Credits & License
+
+- Translation data & Persian glyphs come from the community **GTA VI PS5 Persian Patch v1.1.0** authors.
+- Built for the **VODKA** native mod loader.
+- Licensed under [MIT](LICENSE). Unofficial project, not affiliated with Rockstar Games or Take-Two Interactive. No game files are included.
 
 ---
 
 ## فارسی
 
-یک پلاگین مستقل ویندوز (x64 DLL) برای **Grand Theft Auto VI** (قابل اجرا با لودر مود بومی **VODKA**) که **زیرنویس فارسی** به بازی اضافه می‌کند (به‌صورت پیش‌فرض فقط زیرنویس دیالوگ‌ها تا منوها، HUD، دکمه‌ها، هینت‌ها و **فونت اصلی انگلیسی UI** دست‌نخورده بمانند؛ با امکان فعال‌کردن ترجمه کامل کل بازی از طریق `mode = all`).
+یک پلاگین مستقل **زیرنویس فارسی** برای **Grand Theft Auto VI** (لودر مود بومی **VODKA**) — به‌صورت پیش‌فرض فقط زیرنویس دیالوگ‌ها، با قابلیت اختیاری ترجمه کل متن بازی.
 
-> **توجه:** این مخزن شامل **هیچ‌یک از فایل‌های بازی نیست** و برای استفاده باید کپی قانونی بازی را خودتان داشته باشید.
+> **توجه:** این مخزن شامل **هیچ‌یک از فایل‌های بازی نیست** و باید کپی قانونی بازی را خودتان داشته باشید.
 
 ### ویژگی‌ها
 
-- **حالت‌های ترجمه انعطاف‌پذیر** — به‌صورت پیش‌فرض (`mode = dialogue`) با هوک مستقیم `BuildSubtitleText` فقط زیرنویس‌ها فارسی می‌شوند و منوها، دکمه‌ها، گزینه‌های تعامل (مثل `Sure...` و `Taunt`) و راهنماها انگلیسی می‌مانند؛ در صورت تمایل با `mode = all` در `persian_subtitles.ini` می‌توان کل متن‌های بازی را هم فارسی کرد.
-- **حفظ کامل فونت اصلی بازی** — هنگام اجرای بازی، فقط گلیف‌های فارسی موردنیاز به هر ۱۷ فونت اصلی Scaleform (`DefineFont3`) اضافه می‌شوند؛ شکل حروف انگلیسی، فاصله‌گذاری، `kerning` و ارتفاع خطوط دقیقاً همان فونت اصلی GTA VI باقی می‌ماند.
-- **بسته سبک و استاندارد (`persian_subtitles.zip`، حدود ۱۴ مگابایت)** — آرشیو استاندارد ZIP شامل این دو فایل:
-  - `subtitles.tsv` — دیکشنری متنی استاندارد UTF-8 (قابل بازکردن و ویرایش در هر ادیتوری مثل VS Code یا Notepad++، شامل `553,090` ورودی).
-  - `persian_font.gfx` — فایل فونت بهینه‌شده فقط با گلیف‌های فارسی واقعاً استفاده‌شده (~۶۸۳ کیلوبایت خام).
-- **مستقل و سبک (Zero-CRT)** — نوشته‌شده به زبان C خالص، ایمپورت‌ها فقط از `KERNEL32.dll`، بدون هیچ تغییری در فایل‌های `vodka`.
+- **پیش‌فرض فقط زیرنویس دیالوگ‌ها** (`mode = dialogue`) — منوها، HUD، دکمه‌ها و هینت‌ها انگلیسی می‌مانند (با `mode = all` کل بازی فارسی می‌شود).
+- **حفظ فونت اصلی UI** — فقط گلیف‌های فارسی موردنیاز در زمان اجرا اضافه می‌شوند تا فونت انگلیسی بازی دست‌نخورده بماند.
+- **سبک و قابل‌ویرایش** — همراه با فایل فشرده `persian_subtitles.zip` (~۱۴ مگابایت) شامل فایل متنی UTF-8 به نام `subtitles.tsv`.
+- **نصب ساده و مستقل** — بدون هیچ تغییری در فایل‌های `vodka`.
 
-### آموزش نصب
+### نصب
 
 1. فایل **`gta6-persian-subtitles-v1.0.0.zip`** را از بخش [Releases](https://github.com/motixo/gta6-persian-subtitles/releases/latest) دانلود کنید.
-2. هر ۳ فایل داخل آن را در پوشه **`mods`** کنار `vodka.exe` (مثلاً `<vodka_dir>\mods\`) یا در مسیری که متغیر محیطی `LARP_MODS_DIR` به آن اشاره می‌کند کپی کنید:
-   - `persian_subtitles.dll`
-   - `persian_subtitles.zip`
-   - `persian_subtitles.ini`
-3. بازی را به‌صورت عادی اجرا کنید (مطمئن شوید `LARP_NO_MODS=1` تنظیم نشده باشد).
+2. هر ۳ فایل را داخل پوشه **`mods`** کنار `vodka.exe` (یا مسیر `LARP_MODS_DIR`) قرار دهید:
+   ```text
+   mods/
+   ├── persian_subtitles.dll
+   ├── persian_subtitles.zip
+   └── persian_subtitles.ini
+   ```
+3. بازی را عادی اجرا کنید (مطمئن شوید `LARP_NO_MODS=1` نباشد).
 
 ### تنظیمات (`persian_subtitles.ini`)
 
 | کلید | پیش‌فرض | توضیح |
 | --- | --- | --- |
-| `mode` | `dialogue` | `dialogue` = فقط زیرنویس دیالوگ‌ها؛ `all` = ترجمه همه رشته‌های منطبق |
-| `pack_path` | *(خالی)* | خالی بماند تا `persian_subtitles.zip` کنار DLL به‌صورت خودکار پیدا شود |
-| `swap_font` | `1` | `1` = ترکیب گلیف‌های فارسی با فونت اصلی بازی؛ `0` = غیرفعال |
-| `debug_log` | `0` | `1` = ساخت فایل لاگ `persian_subtitles.log` کنار DLL برای عیب‌یابی |
-| `allow_caller` | `both` | فیلتر اختیاری در حالت هیوریستیک (`both`، `gettext`، `textobj`) |
-| `allow_banks` / `deny_banks` | *(خالی)* | لیست اختیاری شماره بانک‌ها (دهدهی یا هگز با `0x`) |
-| `allow_vtables` / `deny_vtables` | *(خالی)* | لیست اختیاری RVA جدول‌های vtable |
+| `mode` | `dialogue` | `dialogue` = فقط زیرنویس · `all` = ترجمه کل متن‌های بازی |
+| `swap_font` | `1` | `1` = افزودن گلیف‌های فارسی به فونت اصلی · `0` = غیرفعال |
+| `pack_path` | *(خالی)* | پیدا کردن خودکار `persian_subtitles.zip` کنار DLL |
+| `debug_log` | `0` | `1` = ثبت لاگ `persian_subtitles.log` کنار DLL |
 
-### ویرایش زیرنویس‌ها
+<details>
+<summary><b>پیشرفته: ویرایش زیرنویس، فیلترهای اضافه، بیلد از سورس و عیب‌یابی</b></summary>
 
-1. فایل `persian_subtitles.zip` را استخراج (Unzip) کنید.
-2. فایل `subtitles.tsv` را با یک ادیتور UTF-8 ویرایش کنید. قالب هر خط را به‌صورت `XXXXXXXX<TAB>متن` (۸ رقم هگز، یک Tab و متن فارسی شکل‌دهی‌شده UTF-8 بدون خط جدید داخل متن) حفظ کنید.
-3. دو فایل `subtitles.tsv` و `persian_font.gfx` را دوباره با نام `persian_subtitles.zip` زیپ کرده و کنار `persian_subtitles.dll` قرار دهید.
+#### ویرایش زیرنویس‌ها
+1. فایل `persian_subtitles.zip` را از حالت فشرده خارج کنید.
+2. فایل `subtitles.tsv` را با هر ادیتور UTF-8 ویرایش کنید (قالب `XXXXXXXX<TAB>متن` بدون خط جدید داخل متن حفظ شود).
+3. دو فایل `subtitles.tsv` و `persian_font.gfx` را دوباره با نام `persian_subtitles.zip` زیپ کرده و کنار DLL بگذارید.
 
-### بیلد از سورس (روی لینوکس)
+#### فیلترهای اضافه در INI
+- `allow_caller` — یکی از مقادیر `both` (پیش‌فرض)، `gettext` یا `textobj`.
+- `allow_banks` / `deny_banks` — لیست شماره بانک‌ها با کاما (دهدهی یا هگز با `0x`).
+- `allow_vtables` / `deny_vtables` — لیست RVA جدول‌های vtable با کاما.
 
+#### بیلد از سورس (روی لینوکس)
 پیش‌نیازها: `clang`، `llvm-lib`، `lld-link`.
 
 ```bash
-# بیلد persian_subtitles.dll (برای نصب خودکار می‌توانید MODS_DIR=... بدهید)
+# بیلد DLL (برای نصب خودکار می‌توانید MODS_DIR=... بدهید)
 bash build.sh
 
 # اجرای تست‌های واحد روی هاست
@@ -133,17 +140,16 @@ clang -O2 -Wall -Wextra -Werror -std=c11 \
 /tmp/test_host
 ```
 
-### عیب‌یابی
-
-در فایل `persian_subtitles.ini` مقدار `debug_log = 1` را قرار دهید، یک بار بازی را اجرا کنید و در `persian_subtitles.log` (داخل پوشه `mods`) وجود این خطوط را بررسی کنید:
-
+#### عیب‌یابی
+در `persian_subtitles.ini` مقدار `debug_log = 1` بگذارید، بازی را یک بار اجرا کنید و در `persian_subtitles.log` (داخل پوشه `mods/`) وجود این خطوط را ببینید:
 - `loaded persian_subtitles.zip`
 - `all hooks active and ready`
 - `font merge OK: orig_fonts=17 matched=17 modified=17 ...`
 
-### قدردانی و سلب مسئولیت
+</details>
 
-- داده‌های ترجمه فارسی و گلیف‌های فونت از **پچ فارسی نسخه PS5 بازی GTA VI (v1.1.0)** گرفته شده‌اند.
-- این پلاگین برای لودر مود **VODKA** (`mods/`) طراحی شده است.
-- کدهای این مخزن تحت مجوز [MIT](LICENSE) منتشر شده‌اند. این پروژه غیررسمی است و هیچ وابستگی به Rockstar Games یا Take-Two Interactive ندارد.
-- این مخزن شامل هیچ‌یک از فایل‌های بازی نیست و باید کپی قانونی بازی را خودتان در اختیار داشته باشید.
+### قدردانی و مجوز
+
+- داده‌های ترجمه و گلیف‌های فارسی از **پچ فارسی نسخه PS5 بازی GTA VI (v1.1.0)** هستند.
+- ساخته‌شده برای لودر مود بومی **VODKA**.
+- منتشرشده تحت مجوز [MIT](LICENSE)؛ پروژه غیررسمی است، وابستگی به Rockstar Games یا Take-Two Interactive ندارد و هیچ فایل بازی در آن نیست.
