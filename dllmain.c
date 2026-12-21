@@ -14,6 +14,9 @@
 #define BUILD_URL_RVA           0x01a30040u
 #define UI_STRING_ASSIGN_RVA    0x00ebba60u
 #define BUILD_SUBTITLE_TEXT_RVA 0x02a91c10u
+#define CUTSCENE_SUBTITLE_RVA   0x04c9edb0u
+#define BINK_SUBTITLE_RVA       0x00869ba0u
+#define EXTRA_SUBTITLE_RVA      0x03a17450u
 
 static const uint8_t FIND_TEXT_ENTRY_PROLOGUE[16] = {
     0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,
@@ -41,6 +44,23 @@ static const uint8_t BUILD_SUBTITLE_TEXT_PROLOGUE[16] = {
     0x56,0x57,0x55,0x53,0x48,0x83,0xec,0x78
 };
 
+static const uint8_t CUTSCENE_SUBTITLE_PROLOGUE[19] = {
+    0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,
+    0x56,0x57,0x55,0x53,0x48,0x81,0xec,0x18,
+    0x02,0x00,0x00
+};
+
+static const uint8_t BINK_SUBTITLE_PROLOGUE[15] = {
+    0x41,0x57,0x41,0x56,0x56,0x57,0x55,0x53,
+    0x48,0x81,0xec,0x18,0x01,0x00,0x00
+};
+
+static const uint8_t EXTRA_SUBTITLE_PROLOGUE[22] = {
+    0x41,0x56,0x56,0x57,0x55,0x53,0x48,0x81,
+    0xec,0x10,0x01,0x00,0x00,0xc5,0xf8,0x29,
+    0xbc,0x24,0x00,0x01,0x00,0x00
+};
+
 /* Lock-free (entry -> key_hash, bank_idx) hash table */
 #define ENTRY_MAP_CAP  (1u << 19) /* 524,288 slots */
 #define ENTRY_MAP_MASK (ENTRY_MAP_CAP - 1u)
@@ -65,6 +85,7 @@ typedef void (*format_memory_url_fn)(char *out_buf, uint32_t cap, const void *pt
 typedef void (*build_url_fn)(void *this_ptr, uintptr_t *out_ui_str, const sf_location_t *loc);
 typedef void (*ui_string_assign_fn)(uintptr_t *out_ui_str, const char *cstr);
 typedef void (*build_subtitle_text_fn)(uint64_t bank_handle, uint32_t key_hash, void *out_ui_str);
+typedef void (*subtitle_this_fn)(void *this_ptr);
 
 #define MAX_VTABLES 32
 typedef struct {
@@ -106,6 +127,9 @@ static load_movie_buffer_fn   g_orig_load_movie_buffer = NULL;
 static format_memory_url_fn   g_orig_format_memory_url = NULL;
 static build_url_fn           g_orig_build_url = NULL;
 static build_subtitle_text_fn g_orig_build_subtitle_text = NULL;
+static subtitle_this_fn       g_orig_cutscene_subtitle = NULL;
+static subtitle_this_fn       g_orig_bink_subtitle = NULL;
+static subtitle_this_fn       g_orig_extra_subtitle = NULL;
 
 static volatile uint32_t g_log_translated_count = 0;
 static volatile uint32_t g_log_skipped_count = 0;
@@ -335,6 +359,24 @@ static int tid_in_subtitle(void) {
 static void hook_BuildSubtitleText(uint64_t bank_handle, uint32_t key_hash, void *out_ui_str) {
     tid_sub_enter();
     g_orig_build_subtitle_text(bank_handle, key_hash, out_ui_str);
+    tid_sub_leave();
+}
+
+static void hook_CutsceneSubtitle(void *this_ptr) {
+    tid_sub_enter();
+    g_orig_cutscene_subtitle(this_ptr);
+    tid_sub_leave();
+}
+
+static void hook_BinkSubtitle(void *this_ptr) {
+    tid_sub_enter();
+    g_orig_bink_subtitle(this_ptr);
+    tid_sub_leave();
+}
+
+static void hook_ExtraSubtitle(void *this_ptr) {
+    tid_sub_enter();
+    g_orig_extra_subtitle(this_ptr);
     tid_sub_leave();
 }
 
@@ -1099,17 +1141,35 @@ static uint32_t __stdcall worker_thread(LPVOID param) {
                                       sizeof(BUILD_SUBTITLE_TEXT_PROLOGUE),
                                       (uintptr_t)hook_BuildSubtitleText,
                                       (void **)&g_orig_build_subtitle_text);
+            int r6 = install_detour_n(base + CUTSCENE_SUBTITLE_RVA,
+                                      CUTSCENE_SUBTITLE_PROLOGUE,
+                                      sizeof(CUTSCENE_SUBTITLE_PROLOGUE),
+                                      (uintptr_t)hook_CutsceneSubtitle,
+                                      (void **)&g_orig_cutscene_subtitle);
+            int r7 = install_detour_n(base + BINK_SUBTITLE_RVA,
+                                      BINK_SUBTITLE_PROLOGUE,
+                                      sizeof(BINK_SUBTITLE_PROLOGUE),
+                                      (uintptr_t)hook_BinkSubtitle,
+                                      (void **)&g_orig_bink_subtitle);
+            int r8 = install_detour_n(base + EXTRA_SUBTITLE_RVA,
+                                      EXTRA_SUBTITLE_PROLOGUE,
+                                      sizeof(EXTRA_SUBTITLE_PROLOGUE),
+                                      (uintptr_t)hook_ExtraSubtitle,
+                                      (void **)&g_orig_extra_subtitle);
             log_kv_dec("hook FindTextEntry rc=", (uint64_t)(r1 == 0 ? 0 : (uint32_t)-r1));
             log_kv_dec("hook LoadMovieBuffer rc=", (uint64_t)(r2 == 0 ? 0 : (uint32_t)-r2));
             log_kv_dec("hook FormatMemoryUrl rc=", (uint64_t)(r3 == 0 ? 0 : (uint32_t)-r3));
             log_kv_dec("hook BuildURL rc=", (uint64_t)(r4 == 0 ? 0 : (uint32_t)-r4));
             log_kv_dec("hook BuildSubtitleText rc=", (uint64_t)(r5 == 0 ? 0 : (uint32_t)-r5));
+            log_kv_dec("hook CutsceneSubtitle rc=", (uint64_t)(r6 == 0 ? 0 : (uint32_t)-r6));
+            log_kv_dec("hook BinkSubtitle rc=", (uint64_t)(r7 == 0 ? 0 : (uint32_t)-r7));
+            log_kv_dec("hook ExtraSubtitle rc=", (uint64_t)(r8 == 0 ? 0 : (uint32_t)-r8));
             if (r5 == 0) {
                 __atomic_store_n(&g_sub_hook_active, 1, __ATOMIC_RELEASE);
             }
             if (r1 == 0) {
                 __atomic_store_n(&g_ready, 1, __ATOMIC_RELEASE);
-                if (r2 == 0 && r3 == 0 && r4 == 0 && r5 == 0) {
+                if (r2 == 0 && r3 == 0 && r4 == 0 && r5 == 0 && r6 == 0 && r7 == 0 && r8 == 0) {
                     log_write("all hooks active and ready");
                 } else {
                     log_write("FindTextEntry active (one or more secondary hooks failed)");
