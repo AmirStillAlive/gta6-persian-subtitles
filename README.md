@@ -6,13 +6,13 @@
 
 ## English
 
-A standalone Windows x64 DLL plugin for **Grand Theft Auto VI** (VODKA native mod loader) that translates **only spoken dialogue subtitles** into Persian while keeping menus, HUD, button prompts, interaction choices, hints, and original English UI fonts completely untouched.
+A standalone Windows x64 DLL plugin for **Grand Theft Auto VI** (VODKA native mod loader) that adds **Persian subtitles** (dialogue-only by default so menus, HUD, button prompts, interaction choices, hints, and original English UI fonts stay untouched, with an optional `mode = all` setting to translate all matched game text).
 
 > **Note:** This repository does **not** contain any game files. You must provide your own legally owned copy of the game.
 
 ### Features
 
-- **Dialogue-only translation** — Hooks `BuildSubtitleText` directly so menus, HUD labels, button prompts, interaction choices (e.g. `Sure...`, `Taunt`), tips, and hints stay 100% English.
+- **Flexible translation modes** — Translates subtitles by default (`mode = dialogue`, hooking `BuildSubtitleText` so menus, HUD labels, button prompts, interaction choices like `Sure...`, `Taunt`, tips, and hints stay 100% English), or set `mode = all` in `persian_subtitles.ini` to translate all matched in-game text.
 - **100% original GTA VI UI fonts** — Merges only the required Persian glyphs into all 17 original Scaleform `DefineFont3` fonts at runtime (`FormatMemoryUrl` / `BuildURL`), preserving every original Latin glyph shape, advance, kerning pair, and line metric (`ascent`/`descent`/`leading`).
 - **Compact standard data pack (`persian_subtitles.zip`, ~14 MB)** — Standard ZIP archive containing:
   - `subtitles.tsv` — plain UTF-8 tab-separated dictionary (`KEY_HASH<TAB>Persian text`, 553,090 entries, editable in any text editor).
@@ -79,13 +79,13 @@ Set `debug_log = 1` in `persian_subtitles.ini`, run the game once, and check `pe
 
 ## فارسی
 
-یک پلاگین مستقل ویندوز (x64 DLL) برای **Grand Theft Auto VI** (قابل اجرا با لودر مود بومی **VODKA**) که **فقط زیرنویس دیالوگ‌ها** را به فارسی ترجمه می‌کند و منوها، HUD، دکمه‌ها، گزینه‌های تعامل، هینت‌ها و **فونت اصلی انگلیسی UI** را کاملاً دست‌نخورده نگه می‌دارد.
+یک پلاگین مستقل ویندوز (x64 DLL) برای **Grand Theft Auto VI** (قابل اجرا با لودر مود بومی **VODKA**) که **زیرنویس فارسی** به بازی اضافه می‌کند (به‌صورت پیش‌فرض فقط زیرنویس دیالوگ‌ها تا منوها، HUD، دکمه‌ها، هینت‌ها و **فونت اصلی انگلیسی UI** دست‌نخورده بمانند؛ با امکان فعال‌کردن ترجمه کامل کل بازی از طریق `mode = all`).
 
 > **توجه:** این مخزن شامل **هیچ‌یک از فایل‌های بازی نیست** و برای استفاده باید کپی قانونی بازی را خودتان داشته باشید.
 
 ### ویژگی‌ها
 
-- **فقط زیرنویس دیالوگ‌ها** — با هوک مستقیم تابع `BuildSubtitleText`، منوها، لیبل‌های HUD، دکمه‌ها، گزینه‌های تعامل (مثل `Sure...` و `Taunt`) و راهنماها ۱۰۰٪ انگلیسی می‌مانند.
+- **حالت‌های ترجمه انعطاف‌پذیر** — به‌صورت پیش‌فرض (`mode = dialogue`) با هوک مستقیم `BuildSubtitleText` فقط زیرنویس‌ها فارسی می‌شوند و منوها، دکمه‌ها، گزینه‌های تعامل (مثل `Sure...` و `Taunt`) و راهنماها انگلیسی می‌مانند؛ در صورت تمایل با `mode = all` در `persian_subtitles.ini` می‌توان کل متن‌های بازی را هم فارسی کرد.
 - **حفظ کامل فونت اصلی بازی** — هنگام اجرای بازی، فقط گلیف‌های فارسی موردنیاز به هر ۱۷ فونت اصلی Scaleform (`DefineFont3`) اضافه می‌شوند؛ شکل حروف انگلیسی، فاصله‌گذاری، `kerning` و ارتفاع خطوط دقیقاً همان فونت اصلی GTA VI باقی می‌ماند.
 - **بسته سبک و استاندارد (`persian_subtitles.zip`، حدود ۱۴ مگابایت)** — آرشیو استاندارد ZIP شامل این دو فایل:
   - `subtitles.tsv` — دیکشنری متنی استاندارد UTF-8 (قابل بازکردن و ویرایش در هر ادیتوری مثل VS Code یا Notepad++، شامل `553,090` ورودی).
