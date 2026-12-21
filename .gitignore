@@ -1,0 +1,9 @@
+build/
+*.obj
+*.lib
+*.dll
+*.zip
+*.trp
+*.elf
+*.log
+orig_gfxfontlib_efigs.gfx

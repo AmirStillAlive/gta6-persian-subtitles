@@ -1,0 +1,24 @@
+LIBRARY KERNEL32.dll
+EXPORTS
+    VirtualAlloc
+    VirtualFree
+    VirtualProtect
+    VirtualQuery
+    ReadProcessMemory
+    GetCurrentProcess
+    GetModuleHandleW
+    GetModuleFileNameW
+    CreateThread
+    CloseHandle
+    Sleep
+    CreateFileW
+    GetFileSizeEx
+    ReadFile
+    WriteFile
+    FlushFileBuffers
+    OutputDebugStringA
+    InitializeCriticalSection
+    EnterCriticalSection
+    LeaveCriticalSection
+    GetTickCount64
+    GetCurrentThreadId
