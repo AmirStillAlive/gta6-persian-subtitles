@@ -71,7 +71,7 @@ clang -O2 -Wall -Wextra -Werror -std=c11 \
 /tmp/test_host
 
 # Run Python codec tests
-python -m unittest discover -s tests -p "test_*.py" -v
+python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 #### Troubleshooting
@@ -157,7 +157,7 @@ clang -O2 -Wall -Wextra -Werror -std=c11 \
 /tmp/test_host
 
 # اجرای تست‌های کدک پایتون
-python -m unittest discover -s tests -p "test_*.py" -v
+python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 #### عیب‌یابی

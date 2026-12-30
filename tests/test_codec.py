@@ -379,6 +379,227 @@ class TestMotixoCodec(unittest.TestCase):
             self.assertEqual(codec.decode_line(rebuilt_map['00000002']), 'متن دوم')
             self.assertEqual(codec.decode_line(rebuilt_map['00000004']), 'سطر جدید')
 
+    def test_heh_yeh_ezafe_shaping(self) -> None:
+        # U+06C0 joins after dual-join letters as final ه (U+FEEA) + combining hamza (U+0654).
+        enc_ezafe = codec.encode_line('خانۀ من')
+        self.assertIn('\uFEEA\uFEE7', enc_ezafe)
+        self.assertIn('\u0654', enc_ezafe)
+        self.assertEqual(enc_ezafe, codec.encode_line('خانه\u0654 من'))
+        decoded = codec.decode_line(enc_ezafe)
+        self.assertEqual(decoded, 'خانه\u0654 من')
+        self.assertEqual(codec.encode_line(decoded), enc_ezafe)
+
+        # Isolated U+06C0 after non-dual-join letters stays U+06C0 and round-trips verbatim.
+        for sample in ('زادۀ', 'گندۀ'):
+            enc = codec.encode_line(sample)
+            self.assertIn('\u06C0', enc)
+            self.assertEqual(codec.decode_line(enc), sample)
+
+        # Raw disconnected isolated lam + isolated heh-yeh recovers ZWNJ and round-trips verbatim.
+        raw_disconnected = '\u06C0\uFEDD'
+        dec_disconnected = codec.decode_line(raw_disconnected)
+        self.assertEqual(dec_disconnected, '\u0644\u200c\u06C0')
+        self.assertEqual(codec.encode_line(dec_disconnected), raw_disconnected)
+
+        # Standalone U+06C0 with punctuation triggers RTL visual reversal and round-trips.
+        self.assert_roundtrip('\u06C0!')
+
+    def test_arabic_digits_and_unsupported_diacritics(self) -> None:
+        self.assertEqual(codec.encode_line('شماره ١٢٣'), codec.encode_line('شماره ۱۲۳'))
+        self.assertEqual(codec.encode_line('١٬٢٣٤'), '۲۳۴٬۱')
+        self.assertEqual(codec.decode_seg('١٢٣٤'), '١٢٣٤')
+        self.assertEqual(
+            codec.encode_line('ارقام ٠١٢٣٤٥٦٧٨٩'),
+            codec.encode_line('ارقام ۰۱۲۳۴۵۶۷۸۹'),
+        )
+
+        # Unsupported diacritics (absent from persian_font.gfx) are stripped without breaking
+        # joining or Lam-Alef ligature formation.
+        self.assertEqual(codec.encode_line('ب\u064Cت'), codec.encode_line('بت'))
+        for cp in ('\u064C', '\u064D', '\u0653', '\u0655', '\u0670'):
+            self.assertNotIn(cp, codec.encode_line(f'ب{cp}ت'))
+            self.assertEqual(codec.encode_line(f'ب{cp}ت'), codec.encode_line('بت'))
+            enc_la = codec.encode_line(f'ل{cp}ا')
+            self.assertEqual(enc_la, '\uFEFB')
+            self.assertEqual(codec.encode_line(codec.decode_line(enc_la)), enc_la)
+            enc_bla = codec.encode_line(f'بل{cp}ا')
+            self.assertEqual(enc_bla, '\uFEFC\uFE91')
+            self.assertEqual(codec.encode_line(codec.decode_line(enc_bla)), enc_bla)
+
+        # Supported diacritics remain intact.
+        for cp in ('\u064B', '\u064E', '\u064F', '\u0650', '\u0651', '\u0652', '\u0654'):
+            self.assertIn(cp, codec.encode_line(f'ب{cp}ت'))
+
+    def test_hash_normalization_validation_and_sorting(self) -> None:
+        base_rows = [('00000001', 'متن اول'), ('00000002', 'متن دوم')]
+        base_tsv = (
+            '# base header comment\n'
+            '#00000001\tignored comment with tab\n'
+            '; base semicolon comment\n'
+            ';00000002\tignored semicolon comment with tab\n'
+            + '\n'.join(f'{h}\t{codec.encode_line(t)}' for h, t in base_rows)
+            + '\n'
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            base_zip = tmp / 'base.zip'
+            with zipfile.ZipFile(base_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr('subtitles.tsv', base_tsv.encode('utf-8'))
+                zf.writestr('persian_font.gfx', b'GFX')
+
+            # load_subtitles_raw skips # and ; comments (including lines containing TAB).
+            ordered, mapping = codec.load_subtitles_raw(base_zip)
+            self.assertEqual([h for h, _ in ordered], ['00000001', '00000002'])
+            self.assertEqual(set(mapping.keys()), {'00000001', '00000002'})
+
+            # 0x/0X updates existing entries without duplicating; new rows trigger ascending sort.
+            edited_tsv = tmp / 'edited.tsv'
+            edited_tsv.write_text(
+                '#00000001\tignored comment with tab\n'
+                ';00000002\tignored semicolon comment with tab\n'
+                '0x00000001\tویرایش اول\n'
+                '0X2\tویرایش دوم\n'
+                '0x10\tردیف شانزدهم\n'
+                '00000003\tردیف سوم\n'
+                '0x00000005\tردیف پنجم\n',
+                encoding='utf-8',
+            )
+            out_tsv = tmp / 'out.tsv'
+            out_zip = tmp / 'out.zip'
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc = codec.cmd_encode(
+                    argparse.Namespace(
+                        inp=str(edited_tsv),
+                        out=str(out_tsv),
+                        base_zip=str(base_zip),
+                        out_zip=str(out_zip),
+                    )
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err_buf.getvalue(), '')
+            self.assertIn('updated=2, added=3', out_buf.getvalue())
+            rebuilt = [
+                tuple(line.split('\t', 1))
+                for line in out_tsv.read_text(encoding='utf-8').splitlines()
+            ]
+            self.assertEqual(
+                [h for h, _ in rebuilt],
+                ['00000001', '00000002', '00000003', '00000005', '00000010'],
+            )
+            rebuilt_map = dict(rebuilt)
+            self.assertEqual(codec.decode_line(rebuilt_map['00000001']), 'ویرایش اول')
+            self.assertEqual(codec.decode_line(rebuilt_map['00000002']), 'ویرایش دوم')
+            self.assertEqual(codec.decode_line(rebuilt_map['00000010']), 'ردیف شانزدهم')
+
+            # Duplicate normalized hashes in --base-zip warn and keep only the first entry.
+            dup_zip = tmp / 'dup.zip'
+            dup_tsv = (
+                f"1\t{codec.encode_line('اول')}\n"
+                f"0X01\t{codec.encode_line('دوم')}\n"
+            )
+            with zipfile.ZipFile(dup_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr('subtitles.tsv', dup_tsv.encode('utf-8'))
+                zf.writestr('persian_font.gfx', b'GFX')
+            dup_edit = tmp / 'dup_edit.tsv'
+            dup_edit.write_text('00000001\tبروزشده\n', encoding='utf-8')
+            dup_out = tmp / 'dup_out.tsv'
+            dup_stdout = io.StringIO()
+            dup_stderr = io.StringIO()
+            with contextlib.redirect_stdout(dup_stdout), contextlib.redirect_stderr(dup_stderr):
+                rc_dup = codec.cmd_encode(
+                    argparse.Namespace(
+                        inp=str(dup_edit),
+                        out=str(dup_out),
+                        base_zip=str(dup_zip),
+                        out_zip=None,
+                    )
+                )
+            self.assertEqual(rc_dup, 0)
+            self.assertIn('duplicate hash', dup_stderr.getvalue())
+            self.assertIn('updated=1, added=0', dup_stdout.getvalue())
+            self.assertEqual(len(dup_out.read_text(encoding='utf-8').splitlines()), 1)
+
+            # Matching --out and --out-zip paths return exit code 2 cleanly.
+            same_path = tmp / 'same.zip'
+            same_err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(same_err):
+                rc_same = codec.cmd_encode(
+                    argparse.Namespace(
+                        inp=str(edited_tsv),
+                        out=str(same_path),
+                        base_zip=str(base_zip),
+                        out_zip=str(same_path),
+                    )
+                )
+            self.assertEqual(rc_same, 2)
+            self.assertIn('different paths', same_err.getvalue())
+
+            # Invalid non-hex, >8-digit, and whitespace-padded hashes return exit code 2 cleanly.
+            for bad_hash in ('0000000g', '100000000', '0x123456789', ' 3 '):
+                bad_tsv = tmp / 'bad.tsv'
+                bad_tsv.write_text(f'{bad_hash}\tآزمایش\n', encoding='utf-8')
+                bad_err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(bad_err):
+                    rc_bad = codec.cmd_encode(
+                        argparse.Namespace(
+                            inp=str(bad_tsv),
+                            out=str(tmp / 'bad_out.tsv'),
+                            base_zip=None,
+                            out_zip=None,
+                        )
+                    )
+                self.assertEqual(rc_bad, 2)
+                self.assertIn('invalid hash', bad_err.getvalue())
+
+    def test_verify_strict_validation_and_edge_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+
+            # Comment-only / empty, invalid hash, bad UTF-8, and missing TAB all fail verify with rc=2.
+            cases = [
+                ('comments.tsv', b'# only comment\n; another comment\n', 'no subtitle entries'),
+                ('empty.tsv', b'', 'no subtitle entries'),
+                ('bad_hash.tsv', b'zz\tbad\n', 'invalid hash'),
+                ('bad_utf8.tsv', b'00000001\t\xff\n', 'decode'),
+                ('no_tab.tsv', b'00000001 missing tab\n', 'without TAB'),
+            ]
+            for name, content, expected_msg in cases:
+                p = tmp / name
+                p.write_bytes(content)
+                err_buf = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_buf):
+                    rc = codec.cmd_verify(argparse.Namespace(inp=str(p), allow_mismatches=0))
+                self.assertEqual(rc, 2, msg=name)
+                self.assertIn(expected_msg, err_buf.getvalue(), msg=name)
+
+            # Nested persian_subtitles.zip missing subtitles.tsv raises FileNotFoundError (not KeyError).
+            inner_buf = io.BytesIO()
+            with zipfile.ZipFile(inner_buf, 'w', compression=zipfile.ZIP_DEFLATED) as zin:
+                zin.writestr('persian_font.gfx', b'GFX')
+            outer_zip = tmp / 'nested_missing.zip'
+            with zipfile.ZipFile(outer_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zout:
+                zout.writestr('persian_subtitles.zip', inner_buf.getvalue())
+            with self.assertRaises(FileNotFoundError):
+                codec.load_subtitles_raw(outer_zip)
+
+            # Headerless 4-column --en-fa TSV preserves and pairs the first row.
+            raw_tsv = tmp / 'raw.tsv'
+            raw_tsv.write_text(f"0000000a\t{codec.encode_line('سلام جهان')}\n", encoding='utf-8')
+            en_fa = tmp / 'en_fa_no_header.tsv'
+            en_fa.write_text('0x0000000A\tdialogue\tHello world\tplaceholder\n', encoding='utf-8')
+            paired = tmp / 'paired.tsv'
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = codec.cmd_decode(
+                    argparse.Namespace(inp=str(raw_tsv), out=str(paired), en_fa=str(en_fa))
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                paired.read_text(encoding='utf-8').splitlines(),
+                ['0x0000000A\tdialogue\tHello world\tسلام جهان'],
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

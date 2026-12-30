@@ -63,6 +63,7 @@ SHAPES: dict[str, tuple[str, str | None, str | None, str | None]] = {
     '\u0698': ('\uFB8A', '\uFB8B', None, None),          # ژ
     '\u06A9': ('\uFB8E', '\uFB8F', '\uFB90', '\uFB91'),  # ک
     '\u06AF': ('\uFB92', '\uFB93', '\uFB94', '\uFB95'),  # گ
+    '\u06C0': ('\u06C0', '\uFEEA\u0654', None, None),    # ۀ (joined -> final ه + combining hamza)
     '\u06CC': ('\uFBFC', '\uFBFD', '\uFBFE', '\uFBFF'),  # ی
 }
 
@@ -75,6 +76,9 @@ LAM_ALEF: dict[str, tuple[str, str]] = {
 }
 
 DIACRITICS = set('\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0653\u0654\u0655\u0670')
+SUPPORTED_DIACRITICS = set('\u064B\u064E\u064F\u0650\u0651\u0652\u0654')
+UNSUPPORTED_DIACRITICS = DIACRITICS - SUPPORTED_DIACRITICS
+ARABIC_DIGIT_MAP = str.maketrans('٠١٢٣٤٥٦٧٨٩', '۰۱۲۳۴۵۶۷۸۹')
 # Tatweel (U+0640) is excluded because the pack's reshaper does not join across it.
 DUAL_JOIN = {k for k, v in SHAPES.items() if v[2] is not None}
 # Hamza (U+0621) is included so شیء shapes to ﺀﯿﺷ, matching the pack byte-for-byte.
@@ -87,7 +91,16 @@ PROTECTED_RE = re.compile(r'(~[A-Za-z0-9_]+~[0-9]+[a-z$]*~~|~[^~\r\n]+~|[@#][A-Z
 # separators (٫, ٬) outside LTR_RE so UBA-reversed numeric spans round-trip accurately.
 _LATIN_CHAR = r"[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F0-9]"
 _LTR_ATOM = rf"{_LATIN_CHAR}+(?:[._:/'+\-&]{_LATIN_CHAR}+)*"
-LTR_RE = re.compile(rf"({_LTR_ATOM}(?:(?:,[ \xa0]*|[ \xa0]+&[ \xa0]+|[ \xa0]+){_LTR_ATOM})*|[\u06F0-\u06F9]+)")
+LTR_RE = re.compile(rf"({_LTR_ATOM}(?:(?:,[ \xa0]*|[ \xa0]+&[ \xa0]+|[ \xa0]+){_LTR_ATOM})*|[\u0660-\u0669\u06F0-\u06F9]+)")
+_HEX_HASH_RE = re.compile(r'^(?:0[xX])?([0-9a-fA-F]{1,8})$')
+
+
+def _parse_hash(raw_hash: str) -> tuple[int, str] | None:
+    m = _HEX_HASH_RE.match(raw_hash)
+    if not m:
+        return None
+    val = int(m.group(1), 16)
+    return val, f'{val:08x}'
 
 _PRES_INFO: dict[str, tuple[str | None, str, bool]] = {}
 for _cp in list(range(0xFB50, 0xFE00)) + list(range(0xFE70, 0xFF00)):
@@ -108,13 +121,18 @@ for _cp in list(range(0xFB50, 0xFE00)) + list(range(0xFE70, 0xFF00)):
         _form = None
     _PRES_INFO[_ch] = (_form, _base, _base[-1] in DUAL_JOIN)
 
+# Treat standalone U+06C0 (ۀ) as isolated so raw visual-LTR U+06C0 U+FEDD
+# (logical isolated ل + ۀ, e.g. d029025c in v1.0.0) recovers a ZWNJ and
+# round-trips verbatim, while normal logical input (e.g. خانۀ من) joins cleanly.
+_PRES_INFO['\u06C0'] = ('ISOLATED', '\u06C0', False)
+
 
 def _has_rtl_visual(s: str) -> bool:
     for ch in s:
         cp = ord(ch)
         if 0xFB50 <= cp <= 0xFEFF:
             return True
-        if 0x0600 <= cp <= 0x06FF and ch not in SHAPES:
+        if ch == '\u06C0' or (0x0600 <= cp <= 0x06FF and ch not in SHAPES):
             return True
     return False
 
@@ -164,7 +182,7 @@ def decode_line(raw: str) -> str:
 
 
 def shape_logical(s: str) -> str:
-    chars = list(s)
+    chars = [ch for ch in s if ch not in UNSUPPORTED_DIACRITICS]
     n = len(chars)
     out: list[str] = []
     i = 0
@@ -206,6 +224,7 @@ def shape_logical(s: str) -> str:
 def encode_seg(s: str) -> str:
     if not s or not any('\u0600' <= c <= '\u06FF' for c in s):
         return s
+    s = s.translate(ARABIC_DIGIT_MAP)
     shaped = shape_logical(s)
     parts = LTR_RE.split(shaped)
     out: list[str] = []
@@ -245,24 +264,36 @@ def _read_subtitles_bytes(path: pathlib.Path) -> tuple[bytes, bytes | None]:
         if 'persian_subtitles.zip' in names:
             inner_bytes = zf.read('persian_subtitles.zip')
             with zipfile.ZipFile(io.BytesIO(inner_bytes)) as z2:
-                font = z2.read('persian_font.gfx') if 'persian_font.gfx' in z2.namelist() else None
-                return z2.read('subtitles.tsv'), font
+                inner_names = set(z2.namelist())
+                if 'subtitles.tsv' in inner_names:
+                    font = z2.read('persian_font.gfx') if 'persian_font.gfx' in inner_names else None
+                    return z2.read('subtitles.tsv'), font
     raise FileNotFoundError(f'Could not find subtitles.tsv inside {path}')
 
 
-def load_subtitles_raw(path: pathlib.Path) -> tuple[list[tuple[str, str]], dict[str, str]]:
+def load_subtitles_raw(path: pathlib.Path, *, strict: bool = False) -> tuple[list[tuple[str, str]], dict[str, str]]:
     tsv_bytes, _ = _read_subtitles_bytes(path)
-    text = tsv_bytes.decode('utf-8', errors='replace')
+    text = tsv_bytes.decode('utf-8', errors='strict' if strict else 'replace')
     if text.startswith('\ufeff'):
         text = text[1:]
     ordered: list[tuple[str, str]] = []
     mapping: dict[str, str] = {}
-    for line in text.splitlines():
-        if '\t' in line:
-            h, v = line.split('\t', 1)
-            hs = h.strip()
-            ordered.append((hs, v))
-            mapping[hs.lower()] = v
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line or line[0] in ('#', ';'):
+            continue
+        if '\t' not in line:
+            if strict:
+                raise ValueError(f'malformed row without TAB on line {lineno} of {path}')
+            continue
+        h, v = line.split('\t', 1)
+        parsed = _parse_hash(h)
+        if strict and parsed is None:
+            raise ValueError(
+                f'invalid hash {h!r} on line {lineno} of {path} '
+                '(expected 1-8 hex digits, optional 0x prefix)'
+            )
+        ordered.append((h, v))
+        mapping[parsed[1] if parsed is not None else h.strip().lower()] = v
     return ordered, mapping
 
 
@@ -282,14 +313,17 @@ def cmd_decode(args: argparse.Namespace) -> int:
         missing = 0
         with en_fa_path.open('r', encoding='utf-8-sig', errors='replace') as fin, \
              tmp_path.open('w', encoding='utf-8', newline='\n') as fout:
-            header = fin.readline().rstrip('\r\n')
-            fout.write(header + '\n')
-            for line in fin:
-                parts = line.rstrip('\r\n').split('\t')
+            for lineno, line in enumerate(fin, 1):
+                stripped = line.rstrip('\r\n')
+                parts = stripped.split('\t')
+                if lineno == 1 and parts[0].strip().lower() == 'hash':
+                    fout.write(stripped + '\n')
+                    continue
                 if len(parts) != 4:
                     continue
                 h, cat, en, orig_fa = parts
-                raw = raw_map.get(h.strip().lower())
+                parsed = _parse_hash(h)
+                raw = raw_map.get(parsed[1] if parsed is not None else h.strip().lower())
                 if raw is None:
                     missing += 1
                     fa_out = orig_fa
@@ -319,14 +353,17 @@ def cmd_encode(args: argparse.Namespace) -> int:
     if args.out_zip and not args.base_zip:
         print('Error: --out-zip requires --base-zip containing persian_font.gfx', file=sys.stderr)
         return 2
+    if args.out_zip and pathlib.Path(args.out).resolve() == pathlib.Path(args.out_zip).resolve():
+        print('Error: --out and --out-zip must be different paths', file=sys.stderr)
+        return 2
 
     t0 = time.perf_counter()
     in_path = pathlib.Path(args.inp)
-    edits: dict[str, tuple[str, str]] = {}
+    edits: dict[int, tuple[str, str]] = {}
     skipped_malformed = 0
     saw_data_line = False
     with in_path.open('r', encoding='utf-8-sig', errors='replace') as f:
-        for line in f:
+        for lineno, line in enumerate(f, 1):
             stripped = line.rstrip('\r\n')
             if not stripped or stripped[0] in ('#', ';'):
                 continue
@@ -336,19 +373,28 @@ def cmd_encode(args: argparse.Namespace) -> int:
                 if parts[0].strip().lower() == 'hash':
                     continue
             if len(parts) == 4:
-                hs = parts[0].strip()
-                edits[hs.lower()] = (hs, parts[3])
+                raw_h, logical = parts[0], parts[3]
             elif len(parts) == 2:
-                hs = parts[0].strip()
-                edits[hs.lower()] = (hs, parts[1])
+                raw_h, logical = parts[0], parts[1]
             else:
                 skipped_malformed += 1
+                continue
+            parsed = _parse_hash(raw_h)
+            if parsed is None:
+                print(
+                    f'Error: invalid hash {raw_h!r} on line {lineno} of {in_path} '
+                    '(expected 1-8 hex digits, optional 0x prefix)',
+                    file=sys.stderr,
+                )
+                return 2
+            key_int, norm_h = parsed
+            edits[key_int] = (norm_h, logical)
     if skipped_malformed:
         print(f'Warning: skipped {skipped_malformed:,} malformed row(s) in {in_path}', file=sys.stderr)
     print(f'Loaded {len(edits):,} logical UTF-8 rows from {in_path} ({time.perf_counter() - t0:.1f}s)')
 
     t1 = time.perf_counter()
-    out_lines: list[str] = []
+    out_rows: list[tuple[int, str]] = []
     font_bytes: bytes | None = None
     updated = 0
     added = 0
@@ -361,26 +407,39 @@ def cmd_encode(args: argparse.Namespace) -> int:
         text = raw_bytes.decode('utf-8', errors='replace')
         if text.startswith('\ufeff'):
             text = text[1:]
-        seen: set[str] = set()
+        seen: set[int] = set()
         for line in text.splitlines():
-            if '\t' not in line:
+            if not line or line[0] in ('#', ';') or '\t' not in line:
                 continue
             h, raw_v = line.split('\t', 1)
-            hk = h.strip().lower()
-            seen.add(hk)
-            if hk in edits:
-                out_lines.append(f'{h}\t{encode_line(edits[hk][1])}')
+            parsed = _parse_hash(h)
+            if parsed is None:
+                continue
+            key_int, _ = parsed
+            if key_int in seen:
+                print(
+                    f'Warning: duplicate hash 0x{key_int:08x} in {base_path}; keeping first entry',
+                    file=sys.stderr,
+                )
+                continue
+            seen.add(key_int)
+            if key_int in edits:
+                out_rows.append((key_int, f'{h}\t{encode_line(edits[key_int][1])}'))
                 updated += 1
             else:
-                out_lines.append(f'{h}\t{raw_v}')
-        for hk, (orig_h, logical) in edits.items():
-            if hk not in seen:
-                out_lines.append(f'{orig_h}\t{encode_line(logical)}')
+                out_rows.append((key_int, f'{h}\t{raw_v}'))
+        for key_int, (norm_h, logical) in edits.items():
+            if key_int not in seen:
+                out_rows.append((key_int, f'{norm_h}\t{encode_line(logical)}'))
                 added += 1
     else:
-        for orig_h, logical in edits.values():
-            out_lines.append(f'{orig_h}\t{encode_line(logical)}')
+        for key_int, (norm_h, logical) in edits.items():
+            out_rows.append((key_int, f'{norm_h}\t{encode_line(logical)}'))
             added += 1
+
+    if added > 0:
+        out_rows.sort(key=lambda item: item[0])
+    out_lines = [line for _, line in out_rows]
 
     out_path = pathlib.Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -407,7 +466,14 @@ def cmd_encode(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    ordered_raw, _ = load_subtitles_raw(pathlib.Path(args.inp))
+    try:
+        ordered_raw, _ = load_subtitles_raw(pathlib.Path(args.inp), strict=True)
+    except (UnicodeDecodeError, ValueError) as exc:
+        print(f'Error: {exc}', file=sys.stderr)
+        return 2
+    if not ordered_raw:
+        print(f'Error: no subtitle entries found in {args.inp}', file=sys.stderr)
+        return 2
     exact = 0
     mismatches: list[str] = []
     for h, raw in ordered_raw:
